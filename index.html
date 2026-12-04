@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PALOMINO • Pagos y Camionetas</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icon.png" />
+  <meta name="theme-color" content="#0c2340" />
+  <script src="https://tailwindcss.com"></script>
+  <script src="https://jsdelivr.net"></script>
+  <style>
+    body { background-color: #f1f5f9; font-family: system-ui, -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+    .no-select { user-select: none; -webkit-user-select: none; }
+    .watermark {
+      position: fixed; inset: 0; pointer-events: none; z-index: 40;
+      display: flex; flex-wrap: wrap; justify-content: space-around; align-items: center;
+      opacity: 0.08; transform: rotate(-25deg); font-size: 1.1rem; font-weight: 800; color: #0c2340;
+    }
+    @media print {
+      body.conductor-mode { display: none !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen text-slate-800">
+  <div id="app"></div>
+  <script src="/app.js"></script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  </script>
+</body>
+</html>

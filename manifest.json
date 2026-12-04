@@ -1,0 +1,18 @@
+{
+  "name": "PALOMINO - Control de Flotilla y Cuotas",
+  "short_name": "PALOMINO",
+  "description": "Sistema de control diario de pagos, unidades, mantenimiento y expedientes de flotilla.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c2340",
+  "theme_color": "#0c2340",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -454,7 +454,7 @@ function renderAdminNode() {
             el('p', { class: 'text-slate-500' }, `Cuota hoy: $${esp} • Pagado: $${pagado}`)
           ]),
           ok ? el('span', { class: 'px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full font-bold' }, 'Al corriente') :
-          el('a', { href: `https://wa.me{encodeURIComponent(`Hola ${v.conductor_nombre}, recordatorio de cuota pendiente de la unidad ${v.unidad} por $${esp - pagado}.`)}`, target: '_blank', class: 'px-2.5 py-1 bg-amber-600 text-white rounded-full font-bold' }, 'WhatsApp')
+          el('a', { href: 'https://wa.me' + encodeURIComponent('Hola ' + v.conductor_nombre + ', recordatorio de cuota pendiente de la unidad ' + v.unidad + ' por $' + (esp - pagado)), target: '_blank', class: 'px-2.5 py-1 bg-amber-600 text-white rounded-full font-bold' }, 'WhatsApp')
         ]);
       }))
     ]));

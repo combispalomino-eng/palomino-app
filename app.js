@@ -24,28 +24,34 @@ const HOY = new Date().toISOString().slice(0, 10);
 async function loadAllData() {
   state.loading = true;
   render();
-  const [cfg, per, veh, pag, pre, man, chk, mov, exp] = await Promise.all([
-    db.from('config_app').select('*').eq('id', 1).single(),
-    db.from('personas').select('*').order('nombre'),
-    db.from('vehiculos').select('*').order('unidad'),
-    db.from('pagos_cuotas').select('*').order('fecha', { ascending: false }),
-    db.from('prestamos').select('*').order('fecha', { ascending: false }),
-    db.from('mantenimientos').select('*').order('fecha', { ascending: false }),
-    db.from('checklists').select('*').order('fecha', { ascending: false }),
-    db.from('movimientos_financieros').select('*').order('fecha', { ascending: false }),
-    db.from('expediente_documentos').select('*').order('fecha_documento', { ascending: false })
-  ]);
-  if (cfg.data) state.config = cfg.data;
-  state.personas = per.data || [];
-  state.vehiculos = veh.data || [];
-  state.pagos = pag.data || [];
-  state.prestamos = pre.data || [];
-  state.mantenimientos = man.data || [];
-  state.checklists = chk.data || [];
-  state.movimientos = mov.data || [];
-  state.expedientes = exp.data || [];
-  state.loading = false;
-  render();
+  try {
+    const [cfg, per, veh, pag, pre, man, chk, mov, exp] = await Promise.all([
+      db.from('config_app').select('*').eq('id', 1).single(),
+      db.from('personas').select('*').order('nombre'),
+      db.from('vehiculos').select('*').order('unidad'),
+      db.from('pagos_cuotas').select('*').order('fecha', { ascending: false }),
+      db.from('prestamos').select('*').order('fecha', { ascending: false }),
+      db.from('mantenimientos').select('*').order('fecha', { ascending: false }),
+      db.from('checklists').select('*').order('fecha', { ascending: false }),
+      db.from('movimientos_financieros').select('*').order('fecha', { ascending: false }),
+      db.from('expediente_documentos').select('*').order('fecha_documento', { ascending: false })
+    ]);
+    if (cfg.data) state.config = cfg.data;
+    state.personas = per.data || [];
+    state.vehiculos = veh.data || [];
+    state.pagos = pag.data || [];
+    state.prestamos = pre.data || [];
+    state.mantenimientos = man.data || [];
+    state.checklists = chk.data || [];
+    state.movimientos = mov.data || [];
+    state.expedientes = exp.data || [];
+  } catch (err) {
+    console.error('Error conectando a Supabase:', err);
+    alert('No se pudo conectar con la base de datos. Verifica tu SUPABASE_URL.');
+  } finally {
+    state.loading = false;
+    render();
+  }
 }
 
 async function uploadFile(file, folder) {
@@ -72,6 +78,26 @@ function calcularCuotaEsperada(vehiculo, fechaStr, tipoDia = 'normal') {
   if (esDomingo && vehiculo.cuota_domingo != null) return Number(vehiculo.cuota_domingo);
   return Number(vehiculo.cuota_diaria || 0);
 }
+
+function obtenerAdeudosVehiculo(v) {
+  const adeudos = [];
+  const hoyDate = new Date(HOY + 'T12:00:00');
+  for (let i = 1; i <= 15; i++) {
+    const d = new Date(hoyDate);
+    d.setDate(d.getDate() - i);
+    const fechaStr = d.toISOString().slice(0, 10);
+    const reg = state.pagos.find(p => p.vehiculo_id === v.id && p.fecha === fechaStr);
+    if (reg) {
+      const falta = Number(reg.cuota_esperada) - Number(reg.monto_pagado);
+      if (falta > 0) adeudos.push({ fecha: fechaStr, falta });
+    } else {
+      const esp = calcularCuotaEsperada(v, fechaStr, 'normal');
+      if (esp > 0) adeudos.push({ fecha: fechaStr, falta: esp });
+    }
+  }
+  return adeudos;
+}
+
 function generarAlertas() {
   const alertas = [];
   const hoyDate = new Date(HOY + 'T12:00:00');
@@ -91,15 +117,15 @@ function generarAlertas() {
       const cuotaHoy = calcularCuotaEsperada(v, HOY);
       const pagoHoy = state.pagos.find(p => p.vehiculo_id === v.id && p.fecha === HOY);
       if (cuotaHoy > 0 && (!pagoHoy || Number(pagoHoy.monto_pagado) < Number(pagoHoy.cuota_esperada))) {
-        alertas.push({ nivel: 'media', titulo: `Cuota pendiente hoy: ${v.unidad}`, detalle: `${v.conductor_nombre} debe $${cuotaHoy - Number(pagoHoy?.monto_pagado || 0)} hoy.`, fecha: HOY, vehiculoId: v.id });
+        alertas.push({ nivel: 'media', titulo: `Cuota pendiente hoy: ${v.unidad}`, detalle: `${v.conductor_nombre || 'Sin asignar'} debe $${cuotaHoy - Number(pagoHoy?.monto_pagado || 0)} hoy.`, fecha: HOY, vehiculoId: v.id });
       }
-      const adeudos = state.pagos.filter(p => p.vehiculo_id === v.id && p.fecha < HOY && Number(p.monto_pagado) < Number(p.cuota_esperada));
+      const adeudos = obtenerAdeudosVehiculo(v);
       if (adeudos.length >= 2) {
-        const totalDeuda = adeudos.reduce((s, p) => s + (Number(p.cuota_esperada) - Number(p.monto_pagado)), 0);
-        alertas.push({ nivel: 'alta', titulo: `ATRASO (+2 días): ${v.unidad}`, detalle: `${v.conductor_nombre} acumula ${adeudos.length} días pendientes ($${totalDeuda}).`, fecha: adeudos[0].fecha, vehiculoId: v.id });
+        const totalDeuda = adeudos.reduce((s, a) => s + a.falta, 0);
+        alertas.push({ nivel: 'alta', titulo: `ATRASO (+2 días): ${v.unidad}`, detalle: `${v.conductor_nombre || 'Sin asignar'} acumula ${adeudos.length} días pendientes ($${totalDeuda}).`, fecha: adeudos[adeudos.length - 1].fecha, vehiculoId: v.id });
       }
       if (esLunes && adeudos.length) {
-        alertas.push({ nivel: 'media', titulo: `Recordatorio Lunes (${v.unidad})`, detalle: `Revisar pendientes del fin de semana de ${v.conductor_nombre}.`, fecha: HOY, vehiculoId: v.id });
+        alertas.push({ nivel: 'media', titulo: `Recordatorio Lunes (${v.unidad})`, detalle: `Revisar pendientes del fin de semana de ${v.conductor_nombre || 'conductor'}.`, fecha: HOY, vehiculoId: v.id });
       }
     }
     if (v.en_taller && v.fecha_entrada_taller) {
@@ -152,6 +178,7 @@ function generarAlertas() {
 
   return alertas.sort((a, b) => a.fecha.localeCompare(b.fecha));
 }
+
 function exportarCSV(tipo) {
   let rows = [];
   if (tipo === 'pagos') {
@@ -419,14 +446,15 @@ function renderConductorNode() {
     ])
   ]);
 }
+
 function renderAdminNode() {
   const alertas = generarAlertas();
   const trabajo = state.vehiculos.filter(v => v.grupo === 'trabajo');
   const particulares = state.vehiculos.filter(v => v.grupo === 'particular');
   const cobradoHoy = state.pagos.filter(p => p.fecha === HOY).reduce((s, p) => s + Number(p.monto_pagado), 0);
   const tabs = [
-    ['inicio', 'Inicio'], ['pagos', 'Cuotas'], ['flotilla', 'Unidades (15)'],
-    ['personas', 'Personas (11)'], ['taller', 'Taller/KM'], ['expediente', 'Expediente'], ['informes', 'Informes']
+    ['inicio', 'Inicio'], ['pagos', 'Cuotas'], ['flotilla', `Unidades (${state.vehiculos.length})`],
+    ['personas', `Personas (${state.personas.length})`], ['taller', 'Taller/KM'], ['expediente', 'Expediente'], ['informes', 'Informes']
   ];
   const body = el('div', { class: 'p-4 space-y-4 max-w-2xl mx-auto' });
 
@@ -448,13 +476,23 @@ function renderAdminNode() {
         const pag = state.pagos.find(p => p.vehiculo_id === v.id && p.fecha === HOY);
         const pagado = Number(pag?.monto_pagado || 0);
         const ok = pagado >= esp;
+        const conductor = state.personas.find(p => p.id === v.conductor_id || p.nombre === v.conductor_nombre);
+        const tel = (conductor?.telefono || '').replace(/\D/g, '');
+        const waNum = tel ? (tel.length === 10 ? `52${tel}` : tel) : '';
+        const msg = encodeURIComponent(`Hola ${v.conductor_nombre || ''}, recordatorio de cuota pendiente de la unidad ${v.unidad} por $${esp - pagado}.`);
+
         return el('div', { class: 'py-2.5 flex justify-between items-center' }, [
           el('div', {}, [
             el('p', { class: 'font-bold' }, `${v.unidad} • ${v.conductor_nombre || 'Sin asignar'}`),
             el('p', { class: 'text-slate-500' }, `Cuota hoy: $${esp} • Pagado: $${pagado}`)
           ]),
           ok ? el('span', { class: 'px-2.5 py-1 bg-emerald-100 text-emerald-800 rounded-full font-bold' }, 'Al corriente') :
-          el('a', { href: 'https://wa.me' + encodeURIComponent('Hola ' + v.conductor_nombre + ', recordatorio de cuota pendiente de la unidad ' + v.unidad + ' por $' + (esp - pagado)), target: '_blank', class: 'px-2.5 py-1 bg-amber-600 text-white rounded-full font-bold' }, 'WhatsApp')
+          el('a', {
+            href: `https://wa.me/${waNum}?text=${msg}`,
+            target: '_blank',
+            rel: 'noopener noreferrer',
+            class: 'px-2.5 py-1 bg-amber-600 text-white rounded-full font-bold'
+          }, 'WhatsApp')
         ]);
       }))
     ]));
@@ -466,10 +504,11 @@ function renderAdminNode() {
       ]))
     ]));
   }
+
   if (state.tab === 'pagos') {
     body.appendChild(el('form', { onsubmit: guardarPago, class: 'bg-white p-4 rounded-2xl shadow space-y-3 text-xs' }, [
       el('h3', { class: 'font-bold text-sm' }, 'Registrar Pago / Troncal / Descanso'),
-      el('select', { name: 'vehiculo_id', class: 'w-full p-2.5 border rounded-xl bg-white' }, trabajo.map(v => el('option', { value: v.id }, `${v.unidad} - ${v.conductor_nombre} ($${v.cuota_diaria})`))),
+      el('select', { name: 'vehiculo_id', class: 'w-full p-2.5 border rounded-xl bg-white' }, trabajo.map(v => el('option', { value: v.id }, `${v.unidad} - ${v.conductor_nombre || 'Sin asignar'} ($${v.cuota_diaria})`))),
       el('div', { class: 'grid grid-cols-2 gap-2' }, [
         el('input', { type: 'date', name: 'fecha', value: HOY, required: 'true', class: 'p-2.5 border rounded-xl' }),
         el('select', { name: 'tipo_dia', class: 'p-2.5 border rounded-xl bg-white' }, [
@@ -511,7 +550,7 @@ function renderAdminNode() {
     ]));
   }
 
-  if (state.tab === 'flotilla' || state.tab === 'expediente') {
+  if (state.tab === 'flotilla') {
     body.appendChild(el('input', {
       type: 'text', value: state.searchQuery, placeholder: 'Buscar por placa, VIN, unidad o conductor...',
       oninput: e => { state.searchQuery = e.target.value.toLowerCase(); render(); },
@@ -529,11 +568,33 @@ function renderAdminNode() {
         el('p', {}, `VIN: ${v.vin} • Motor: ${v.motor || 'N/D'}`),
         el('p', {}, `Propietario: ${v.propietario} (${v.rfc_propietario || 'Sin RFC'})`),
         el('p', {}, `Conductor: ${v.conductor_nombre || 'Por asignar'} • Odómetro: ${v.odometro_actual} km`),
-        v.grupo === 'trabajo' ? el('p', { class: 'text-emerald-700 font-semibold' }, `Ruta: ${v.ruta} • ${v.regla_especial}`) : null,
-        el('p', { class: 'text-slate-500' }, `Tarjeta vigente: ${v.vigencia_tarjeta} • Últ. Verificación: ${v.ultima_verificacion}`)
+        v.grupo === 'trabajo' ? el('p', { class: 'text-emerald-700 font-semibold' }, `Ruta: ${v.ruta} • ${v.regla_especial || ''}`) : null,
+        el('p', { class: 'text-slate-500' }, `Tarjeta vigente: ${v.vigencia_tarjeta || 'N/D'} • Últ. Verificación: ${v.ultima_verificacion || 'N/D'}`)
       ])
     )));
   }
+
+  if (state.tab === 'expediente') {
+    body.appendChild(el('div', { class: 'bg-white p-4 rounded-2xl shadow space-y-3 text-xs' }, [
+      el('h3', { class: 'font-bold text-sm' }, `Expediente Digital (${state.expedientes.length} documentos)`),
+      !state.expedientes.length
+        ? el('p', { class: 'text-slate-500' }, 'Aún no hay documentos cargados en la tabla expediente_documentos.')
+        : el('div', { class: 'divide-y' }, state.expedientes.map(doc => {
+            const v = state.vehiculos.find(x => x.id === doc.vehiculo_id);
+            const p = state.personas.find(x => x.id === doc.persona_id);
+            return el('div', { class: 'py-2.5 flex justify-between items-center' }, [
+              el('div', {}, [
+                el('p', { class: 'font-bold' }, doc.tipo_documento || doc.titulo || 'Documento'),
+                el('p', { class: 'text-slate-500' }, `${v ? (v.unidad || v.placas) : (p ? p.nombre : 'General')} • ${doc.fecha_documento || ''}`)
+              ]),
+              doc.archivo_url
+                ? el('a', { href: doc.archivo_url, target: '_blank', class: 'px-3 py-1.5 bg-[#0c2340] text-white rounded-lg font-bold' }, 'Abrir')
+                : el('span', { class: 'text-slate-400' }, 'Sin archivo')
+            ]);
+          }))
+    ]));
+  }
+
   if (state.tab === 'personas') {
     body.appendChild(el('div', { class: 'bg-white p-4 rounded-2xl shadow divide-y text-xs' }, state.personas.map(p =>
       el('div', { class: 'py-2.5 flex justify-between items-center' }, [
@@ -631,4 +692,3 @@ function render() {
 }
 
 loadAllData();
-
